@@ -352,10 +352,11 @@
       // REEMPLAZA ESTA LÍNEA CON TU OBJETO "firebaseConfig"
     };
 
-    const app = initializeApp(firebaseConfig);
-    const auth = getAuth(app);
-    const provider = new GoogleAuthProvider();
-    const db = getFirestore(app);
+    let app = null;
+    let auth = null;
+    let provider = null;
+    let db = null;
+    let firebaseEnabled = false;
 
     const loginBtn = document.getElementById('loginBtn');
     const userPanel = document.getElementById('userPanel');
@@ -370,6 +371,35 @@
     const canvas = document.getElementById('gameCanvas');
     const ctx = canvas.getContext('2d');
 
+    function isFirebaseConfigValid(config) {
+      return Boolean(
+        config.apiKey &&
+        config.authDomain &&
+        config.projectId &&
+        config.storageBucket &&
+        config.messagingSenderId &&
+        config.appId
+      );
+    }
+
+    function initializeFirebase() {
+      if (!isFirebaseConfigValid(firebaseConfig)) {
+        console.warn('firebaseConfig no válido. Reemplaza el objeto con tu configuración Firebase.');
+        gameState.textContent = 'Configura Firebase';
+        loginBtn.disabled = true;
+        startBtn.disabled = true;
+        return;
+      }
+
+      app = initializeApp(firebaseConfig);
+      auth = getAuth(app);
+      provider = new GoogleAuthProvider();
+      db = getFirestore(app);
+      firebaseEnabled = true;
+    }
+
+    initializeFirebase();
+
     let currentUser = null;
     let currentScore = 0;
     let bestScore = 0;
@@ -383,12 +413,18 @@
     let gameInterval = null;
 
     loginBtn.addEventListener('click', async () => {
+      if (!firebaseEnabled) {
+        alert('Configura firebaseConfig con tus credenciales de Firebase para iniciar sesión.');
+        return;
+      }
+
       try {
         const result = await signInWithPopup(auth, provider);
         currentUser = result.user;
         loadUserData();
       } catch (error) {
         console.error('Error de autenticación:', error);
+        alert('Error al iniciar sesión. Revisa la consola y tu configuración de Firebase.');
       }
     });
 
@@ -405,23 +441,25 @@
       gameInterval = setInterval(gameLoop, 120);
     });
 
-    onAuthStateChanged(auth, (user) => {
-      if (user) {
-        currentUser = user;
-        userPanel.style.display = 'flex';
-        userName.textContent = user.displayName || 'Jugador';
-        userEmail.textContent = user.email || '';
-        userPhoto.src = user.photoURL || 'https://www.gravatar.com/avatar/?d=mp';
-        startBtn.disabled = false;
-        gameState.textContent = 'Listo para jugar';
-        loadUserData();
-      } else {
-        currentUser = null;
-        userPanel.style.display = 'none';
-        gameState.textContent = 'Bloqueado';
-        startBtn.disabled = true;
-      }
-    });
+    if (firebaseEnabled) {
+      onAuthStateChanged(auth, (user) => {
+        if (user) {
+          currentUser = user;
+          userPanel.style.display = 'flex';
+          userName.textContent = user.displayName || 'Jugador';
+          userEmail.textContent = user.email || '';
+          userPhoto.src = user.photoURL || 'https://www.gravatar.com/avatar/?d=mp';
+          startBtn.disabled = false;
+          gameState.textContent = 'Listo para jugar';
+          loadUserData();
+        } else {
+          currentUser = null;
+          userPanel.style.display = 'none';
+          gameState.textContent = 'Bloqueado';
+          startBtn.disabled = true;
+        }
+      });
+    }
 
     async function loadUserData() {
       if (!currentUser) return;
@@ -435,30 +473,32 @@
       startBtn.disabled = false;
     }
 
-    const rankingQuery = query(collection(db, 'ranking'), orderBy('puntuacion', 'desc'), limit(5));
-    onSnapshot(rankingQuery, (snapshot) => {
-      rankingList.innerHTML = '';
-      const items = [];
-      snapshot.forEach((docSnap) => {
-        items.push(docSnap.data());
-      });
+    if (firebaseEnabled) {
+      const rankingQuery = query(collection(db, 'ranking'), orderBy('puntuacion', 'desc'), limit(5));
+      onSnapshot(rankingQuery, (snapshot) => {
+        rankingList.innerHTML = '';
+        const items = [];
+        snapshot.forEach((docSnap) => {
+          items.push(docSnap.data());
+        });
 
-      if (items.length === 0) {
-        rankingList.innerHTML = '<li class="ranking-item"><span class="rank-badge">-</span><span class="player-name">Sin puntuaciones</span><span class="player-score">0</span></li>';
-        return;
-      }
+        if (items.length === 0) {
+          rankingList.innerHTML = '<li class="ranking-item"><span class="rank-badge">-</span><span class="player-name">Sin puntuaciones</span><span class="player-score">0</span></li>';
+          return;
+        }
 
-      items.forEach((item, index) => {
-        const li = document.createElement('li');
-        li.className = 'ranking-item';
-        li.innerHTML = `
-          <span class="rank-badge">${index + 1}</span>
-          <span class="player-name">${escapeHtml(item.nombre)}</span>
-          <span class="player-score">${item.puntuacion}</span>
-        `;
-        rankingList.appendChild(li);
+        items.forEach((item, index) => {
+          const li = document.createElement('li');
+          li.className = 'ranking-item';
+          li.innerHTML = `
+            <span class="rank-badge">${index + 1}</span>
+            <span class="player-name">${escapeHtml(item.nombre)}</span>
+            <span class="player-score">${item.puntuacion}</span>
+          `;
+          rankingList.appendChild(li);
+        });
       });
-    });
+    }
 
     function escapeHtml(value) {
       return String(value)
